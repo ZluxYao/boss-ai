@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Boss AI
+Comment=本地岗位采集与 AI 筛选工具
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/boss-ai.exe %u
+Terminal=false
+Type=Application
+Icon=boss-ai.exe
+Categories=Utility;
+StartupWMClass=boss-ai.exe
+
+ 

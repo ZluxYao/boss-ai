@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0000": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Local",
+			"FileDescription": "本地岗位采集与 AI 筛选工具",
+			"LegalCopyright": "© 2026, My Company",
+			"ProductName": "Boss AI",
+			"Comments": "This is a comment"
+		}
+	}
+}

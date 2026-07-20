@@ -1,0 +1,1 @@
+ALTER TABLE collection_tasks ADD COLUMN scanned_jobs INTEGER NOT NULL DEFAULT 0;
