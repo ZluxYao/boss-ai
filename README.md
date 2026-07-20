@@ -1,79 +1,128 @@
-# Boss AI
+<div align="center">
+  <img src="build/appicon.png" width="96" alt="Boss AI Logo">
+  <h1>Boss AI</h1>
+  <p><strong>把招聘岗位自动收进本地，再用硬条件和 AI 找出真正值得投递的机会。</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/license-PolyForm--NC--1.0-c0392b" alt="PolyForm Noncommercial License">
+    <img src="https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white" alt="Go 1.25">
+    <img src="https://img.shields.io/badge/Wails-v3-CB3837" alt="Wails v3">
+    <img src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=20232A" alt="React 18">
+    <img src="https://img.shields.io/badge/data-local--first-167D6D" alt="Local-first">
+  </p>
+</div>
 
-本地岗位自动采集、规则预筛选、AI 分析和对比工具。面向 [BOSS 直聘](https://www.zhipin.com/) 求职场景，数据保存在本机，由你配置的模型完成岗位评估。
+Boss AI 是一个本地优先的岗位采集与筛选工作台。你只需要设置关键词、城市、学历、经验、薪资和采集数量，Tampermonkey Worker 会在已登录的 BOSS 直聘页面完成搜索、滚动、翻页和详情补全。岗位进入本地 SQLite 后，可以继续硬条件筛选、AI 排序、横向对比，最后由你决定是否投递。
 
-> **不做**自动登录、验证码处理、自动沟通和自动投递。采集范围由你设定，登录与安全校验始终由你本人在浏览器中完成。
+> [!IMPORTANT]
+> 本项目不是 BOSS 直聘官方产品，也不提供自动登录、验证码绕过、风控规避、自动沟通或自动投递。请遵守目标平台规则，合理设置采集频率和数量。
 
-## 功能特性
+![AI 分析与岗位排序](docs/images/ai-analysis.png)
 
-| 模块 | 能力 |
-| --- | --- |
-| 桌面客户端 | 基于 [Wails 3](https://v3.wails.io/) 的 Windows 应用，同时提供本地 Web 页面 |
-| Browser Worker | Tampermonkey 油猴脚本自动发现本地端口，遍历搜索列表与岗位详情，持续上报在线状态 |
-| 本地存储 | SQLite 岗位库，去重与详情增量补全；删除采集关联不会误删岗位与 AI 结果 |
-| 规则筛选 | 工资、城市、关键词、实习/全职/兼职与状态筛选；全职按月薪 K、实习按元/天，不做日薪/月薪换算 |
-| 薪资门槛 | 可选「最低档达标」或「最高档达标」，例如 `180-280元/天` 仅后者满足 `≥250` |
-| AI 分析 | 通过 [Eino](https://github.com/cloudwego/eino) 接入 OpenAI-compatible 或 Anthropic；推荐等级、总分、五维评分、评价、投递建议与 JD 原文证据 |
-| 任务管理 | 多批次合并选岗、同一岗位自动去重；分析任务可暂停、恢复、终止、重试失败项与删除 |
-| 岗位对比 | 在岗位库中选择 2–5 个岗位横向比较 |
+## 为什么做这个工具
 
-## 工作原理
+招聘网站擅长提供职位，但不擅长替你维护一套可复查的求职数据：同一岗位可能重复出现，月薪和日薪容易混在一起，收藏后也很难按个人经历重新排序。
 
-```text
-       Wails Desktop / Local Web UI
-       配置搜索范围 · 启动任务 · 查看结果
-                       │
-                       ▼
-┌──────────────── Local Go Service ─────────────────┐
-│  采集任务队列  ←→  Collector Worker API            │
-│  Ingest → 标准化 → 去重 → SQLite                   │
-│              ├→ 规则筛选 / 排序                     │
-│              └→ Eino → OpenAI / Anthropic API      │
-│  REST + 静态资源，仅监听 127.0.0.1                 │
-└───────────────────────┬───────────────────────────┘
-                        │
-                        ▼
-┌──────────── 已登录的 BOSS 浏览器标签页 ────────────┐
-│  Tampermonkey Browser Worker                       │
-│  设置搜索 → 翻页 → 详情补全 → 异常时暂停           │
-└────────────────────────────────────────────────────┘
+Boss AI 把流程拆成三个确定的阶段：
+
+1. **先采集**：油猴脚本执行网页操作，本地服务负责调度、去重和恢复。
+2. **再硬筛**：城市、学历、经验、求职类型和薪资由确定性规则判断，不浪费模型调用。
+3. **后分析**：只把你选中的候选岗位交给 AI，输出推荐等级、总分、评价、风险和投递建议。
+
+## 核心能力
+
+| 能力 | 说明 |
+|---|---|
+| 自动采集 | 自动搜索、模拟滚动加载、翻页、补全岗位详情，并按目标数量停止 |
+| 使用平台筛选 | 将学历、经验、求职类型等条件交给 BOSS 页面筛选，再进行本地二次校验 |
+| 精确薪资规则 | 月薪与实习日薪分别处理，支持“最低档达标”和“最高档达标” |
+| 本地岗位库 | SQLite 持久化、全局去重、详情增量更新，删除采集批次不会误删岗位分析 |
+| 多批次选岗 | 可以组合多个采集结果，统一选择岗位并创建一次独立 AI 分析任务 |
+| AI 排序与评价 | 支持 OpenAI-compatible 和 Anthropic 协议，保存评分、评价、建议和 JD 证据 |
+| 可恢复任务 | 采集和 AI 任务均独立保存，支持暂停、恢复、终止、删除和失败重试 |
+| 岗位对比 | 选择 2 至 5 个岗位，集中比较薪资、要求、AI 评分与风险 |
+| 桌面与 Web | 同一套 React 界面同时用于 Wails 桌面客户端和本机 Web 页面 |
+
+## 界面预览
+
+### 自动采集任务
+
+设置关键词、类型、学历、薪资规则、最多扫描数量和目标岗位数，剩余流程交给 Browser Worker。
+
+![自动采集任务](docs/images/collection-tasks.png)
+
+### 本地岗位库
+
+所有采集批次统一进入岗位库，可以继续筛选、收藏、忽略、打开原岗位或加入对比。
+
+![本地岗位库](docs/images/job-library.png)
+
+### AI 分析任务
+
+每次分析都是可追踪的独立任务。结果按总分排序，并保留模型给出的评价和投递意见。
+
+![AI 分析任务](docs/images/ai-analysis.png)
+
+## 工作方式
+
+```mermaid
+flowchart LR
+    UI["Wails 客户端 / 本地 Web"] --> API["Go 本地服务"]
+    API --> DB[("SQLite 岗位库")]
+    API --> Worker["Tampermonkey Worker"]
+    Worker <--> Boss["BOSS 直聘网页"]
+    DB --> Filter["硬条件筛选"]
+    Filter --> AI["OpenAI-compatible / Anthropic"]
+    AI --> UI
 ```
 
-- **Go 服务**是唯一业务后端，桌面与 Web 共用同一套 REST API。
-- **油猴脚本**只执行本地服务下发的有界动作，不负责筛选与持久化。
-- **硬条件**（薪资等）走确定性规则；AI 不参与基础数值判断。
-- 默认端口 `17890`，占用时自动尝试 `17891–17894`；服务只绑定本机回环地址。
-
-更完整的设计说明见 [docs/architecture.md](docs/architecture.md)。
-
-## 安全与隐私
-
-- 本地 API 仅监听 `127.0.0.1`，油猴通过本机访问令牌鉴权。
-- 账号与密码只存在于你的浏览器会话中，客户端不保存登录凭据。
-- 岗位库与筛选结果默认保存在本机配置目录。
-- **仅在你主动发起 AI 分析时**，相关 JD 与偏好会发送到你配置的模型服务；使用本地兼容端点可保持离线推理。
-- 不绕过验证码、风控或访问控制；检测到登录失效或页面校验时会暂停并等待人工处理。
+- 客户端负责创建任务、筛选、对比和展示结果。
+- 本地 Go 服务是唯一业务后端，只监听 `127.0.0.1`。
+- 油猴脚本只是浏览器中的“手”，负责执行本地服务下发的有限网页动作。
+- 岗位、任务和分析结果保存在本机；使用远程模型时，仅所选岗位与 AI 偏好会发往你配置的模型服务。
 
 ## 快速开始
 
+### 1. 启动 Boss AI
+
+Windows 用户可以运行 Release 中的 `boss-ai.exe`。应用启动后会同时提供桌面界面和本机 Web 页面，默认地址为 `http://127.0.0.1:17890`；端口被占用时会自动尝试后续端口。
+
+### 2. 安装油猴 Worker
+
+1. 在浏览器安装 Tampermonkey。
+2. 打开 Boss AI 的“设置”，点击“复制油猴脚本”。
+3. 在 Tampermonkey 中新建脚本并粘贴保存。
+4. 从 Boss AI 复制访问令牌，在油猴菜单中选择“配置 Boss AI 访问令牌”。
+5. 打开并登录 BOSS 直聘，顶部显示“油猴在线”后即可创建采集任务。
+
+完整步骤和故障排查见 [油猴安装教程](docs/tampermonkey-guide.md)。升级 Boss AI 后，如果顶部提示 Worker 版本不一致，也需要同步更新油猴脚本。
+
+### 3. 配置 AI
+
+设置页支持两种协议：
+
+- **OpenAI-compatible**：适用于 OpenAI 及兼容的本地或云端接口。
+- **Anthropic**：适用于 Anthropic Messages API 及兼容端点。
+
+AI 不是采集和硬筛选的前置条件。未配置模型时，岗位库、薪资筛选和对比仍可正常使用；连接本地兼容端点时，可以让推理过程保持在本机。
+
+## 数据与隐私
+
+- Windows 数据库默认位于 `%APPDATA%\BossAI\boss-ai.db`。
+- 删除或升级应用不会主动删除数据库。
+- 本地服务只绑定回环地址，不面向局域网或公网开放。
+- BOSS 登录状态只存在于你的浏览器，Boss AI 不保存账号和密码。
+- API Key 和岗位数据属于敏感信息，请勿把本机配置文件或数据库提交到公开仓库。
+
+## 从源码构建
+
 ### 环境要求
 
-| 用途 | 要求 |
-| --- | --- |
-| 运行已构建客户端 | Windows 10/11 |
-| 浏览器采集 | Chrome / Edge + [Tampermonkey](https://www.tampermonkey.net/) |
-| 从源码构建 | Go 1.25+、Node.js 22+、[Wails 3 CLI](https://v3.wails.io/) |
+- Go 1.25+
+- Node.js 22+
+- Wails 3 CLI
+- 对应平台的原生构建环境
 
-### 使用预构建产物
-
-1. 运行 `bin/boss-ai.exe`（或你构建输出的可执行文件）。
-2. 在客户端 **设置 → 油猴连接** 中点击「复制油猴脚本」，按 [油猴安装教程](docs/tampermonkey-guide.md) 安装到 Tampermonkey。
-3. 在同一设置页复制访问令牌，于油猴菜单「配置 Boss AI 访问令牌」中粘贴。
-4. 打开任意 `https://www.zhipin.com/` 页面，确认客户端顶部显示油猴在线（当前脚本版本 `v0.5.4`）。
-
-升级应用后请同步覆盖 Tampermonkey 中的脚本，保证 Worker 版本与客户端一致。
-
-### 从源码构建
+项目保留 Windows、Linux 和 macOS 构建配置。当前 Windows 构建已经过验证；Linux 与 macOS 请在对应系统原生构建。
 
 ```powershell
 # 安装前端依赖
@@ -81,97 +130,51 @@ Set-Location frontend
 npm install
 Set-Location ..
 
-# 运行测试
+# 测试与静态检查
 go test ./...
+go vet ./...
 
-# 开发模式（热重载）
-wails3 dev
-
-# 构建 Windows 客户端
+# 构建当前平台客户端
 wails3 build
-# 产物：bin/boss-ai.exe
 ```
 
-也可使用项目根目录的 [Taskfile.yml](Taskfile.yml)：
+Windows 构建产物位于 `bin/boss-ai.exe`。
 
-```powershell
-task build          # 构建当前平台
-task dev            # 开发模式
-task build:server   # 仅 HTTP 服务（无 GUI）
-```
-
-## 使用流程
-
-1. **采集任务**：填写关键词与采集范围（岗位类型、城市、薪资规则、页数与岗位上限），点击「开始采集」。
-2. **首次登录**：在打开的 BOSS 标签页完成登录；之后由油猴执行搜索、翻页与详情补全。
-3. **采集结果**：左侧勾选一个或多个采集批次，按条件筛选并勾选要分析的岗位。
-4. **AI 分析**：创建分析任务，在「AI 分析任务」中查看进度、排序结果与评价。
-5. **岗位库**：查看全部岗位、最新 AI 结果，并选择 2–5 个岗位进行对比。
-
-遇到登录、验证码或安全校验时，请在浏览器中手动处理；脚本会暂停并等待恢复。
-
-## AI 配置
-
-设置页支持两种协议：
-
-| 协议 | 说明 |
-| --- | --- |
-| `OpenAI-compatible` | 填写 Base URL、API Key 与模型名，可接 OpenAI 或任意兼容服务（含本地推理） |
-| `Anthropic` | 填写 Anthropic Base URL、API Key 与模型名 |
-
-说明：
-
-- AI **只分析你主动勾选的岗位**。
-- 每次创建任务会保存当时的模型与偏好快照。
-- 删除分析任务不会删除岗位或采集结果；岗位库会回退到该岗位上一次已完成的分析。
-
-## 目录结构
+## 项目结构
 
 ```text
-main.go                       桌面入口（Wails + 内嵌前端）
-cmd/                          辅助工具
-internal/
-  domain/                     领域对象（岗位 / 采集 / 分析）
-  filter/                     硬条件解析与筛选规则
-  repository/sqlite/          SQLite 仓储与迁移
-  transport/httpapi/          本地 REST API
-  analyzer/                   Eino 与模型适配
-  aitask/                     AI 分析任务执行
-  config/                     本机配置与端口候选
-  desktop/                    托盘与桌面相关资源
-frontend/                     React + TypeScript + Ant Design
-  src/api/                    Web API 客户端
-  src/components/             工作台功能组件
-userscript/                   油猴 Browser Worker
-docs/                         架构、实现计划与安装教程
-build/                        各平台 Wails 构建配置
+internal/domain/              领域对象与任务状态
+internal/filter/              薪资解析和确定性筛选规则
+internal/repository/sqlite/   SQLite 仓储与迁移
+internal/transport/httpapi/   本地 REST API
+internal/analyzer/            模型协议适配与结构化分析
+frontend/src/                 React 工作台
+userscript/                   Tampermonkey Browser Worker
+docs/                         架构、教程与截图
+build/                        Windows、Linux、macOS 构建配置
 ```
 
-## 当前限制
+进一步了解设计取舍可阅读 [技术架构](docs/architecture.md)。[早期实现计划](docs/implementation-plan.md) 作为历史设计记录保留。
 
-- BOSS 页面结构可能更新，真实页面选择器需要在已登录环境持续回归。
-- 城市代码需按 BOSS 来源代码填写；城市文本仍用于本地筛选。
-- Wails 3 当前为 alpha，核心业务已与桌面外壳隔离；首发以 Windows 为主，macOS / Linux 保留可移植边界。
-- 本项目依赖第三方招聘网站页面结构与用户合规使用，页面改版可能导致采集中断。
+## 参与贡献
 
-## 贡献
+欢迎提交 Issue 和 Pull Request，尤其是以下方向：
 
-欢迎 Issue 与 Pull Request。提交前建议：
+- BOSS 页面改版后的选择器兼容与脱敏 fixture。
+- Linux、macOS 构建和托盘行为验证。
+- 更多 OpenAI-compatible 本地模型端点的兼容性测试。
+- 薪资表达、实习周期和岗位去重规则测试样例。
+- 不依赖真实招聘网站的端到端测试。
 
-1. 运行 `go test ./...` 与前端构建，确认无回归。
-2. 涉及采集选择器的改动，请说明在何种页面结构下验证过。
-3. 较大功能或架构调整可先开 Issue 讨论。
-
-相关文档：
-
-- [技术架构](docs/architecture.md)
-- [实现计划](docs/implementation-plan.md)
-- [油猴安装教程](docs/tampermonkey-guide.md)
-
-## 免责声明
-
-本项目仅供个人学习与求职辅助。请遵守 BOSS 直聘及相关平台的用户协议与当地法律法规，控制采集频率与范围，勿用于批量抓取、商业倒卖或其他滥用场景。因使用本工具产生的账号风险、数据合规问题或任何损失，由使用者自行承担。作者不对第三方网站的可用性、页面变更或服务条款变更负责。
+提交前请至少运行 `go test ./...`、`go vet ./...` 和 `npm --prefix frontend run build`。
 
 ## License
 
-尚未添加开源许可证。若你 fork 或公开发布，请先补充 `LICENSE` 文件并在此更新说明。
+Boss AI 使用 [PolyForm Noncommercial License 1.0.0](LICENSE)。
+
+- **可以**：个人使用、学习、研究；修改与二次开发；再分发。
+- **必须**：保留许可证全文与 Required Notice 署名（Copyright (c) 2026 ZluxYao）。
+- **不可以**：任何商业用途 / 盈利用途，包括但不限于付费代采集、打包转卖、集成进收费服务。
+- **不要求**：二次开发后必须开源（无 copyleft 义务）。
+
+完整条款见 [LICENSE](LICENSE)。

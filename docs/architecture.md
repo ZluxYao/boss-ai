@@ -31,7 +31,7 @@
 │  Ingest API → 标准化 → 去重 → SQLite                             │
 │                          │                                       │
 │                          ├→ 规则筛选 / 排序                       │
-│                          └→ Eino → OpenAI / Anthropic API         │
+│                          └→ 模型适配层 → OpenAI / Anthropic API   │
 │                                                                  │
 │  REST API + 静态 Web 资源，仅监听 127.0.0.1                       │
 └───────────────────────┬──────────────────────────────────────────┘
@@ -60,17 +60,17 @@
 | 后端 | Go | 同时承担本地 API、静态资源服务和领域逻辑 |
 | Web 前端 | React + TypeScript + Vite | 一套构建产物同时用于 Wails 和浏览器 |
 | UI | Ant Design | 适合筛选表单、密集表格、抽屉和对比视图 |
-| 状态/请求 | TanStack Query + Zustand | 服务端状态与少量客户端状态分开管理 |
+| 状态/请求 | TanStack Query + React state | 服务端状态与少量界面状态分开管理 |
 | 数据库 | SQLite | 单机部署简单，不要求用户安装数据库 |
 | SQLite 驱动 | modernc.org/sqlite | 纯 Go 驱动，降低跨平台构建复杂度 |
 | 数据迁移 | 内嵌 SQL migrations | 随应用启动自动升级数据库结构 |
 | 日志 | slog + 文件轮转 | 结构化日志，默认不记录完整简历和 JD |
 | 页面采集 | Tampermonkey userscript | 复用用户现有登录态，快速验证采集方案 |
-| AI 编排 | Eino | 统一模型调用、结构化输出、重试和后续工作流扩展 |
+| AI 编排 | JobAnalyzer 适配层 | 隔离模型协议，统一结构化输出、任务控制和结果保存 |
 | 模型接口 | OpenAI-compatible + Anthropic | 用户配置 Base URL、API Key 和模型，可连接云端或本地兼容服务 |
-| 测试 | Go testing + Vitest + Playwright | 覆盖规则、API、组件及关键流程 |
+| 测试 | Go testing + TypeScript build | 覆盖后端规则、API、模型协议和前端类型构建 |
 
-第一版目标平台为 Windows。代码边界保留 macOS/Linux 的可移植性，但不把多平台打包作为首发验收项。
+项目保留 Windows、Linux 和 macOS 原生构建配置。当前 Windows 构建已验证，Linux 与 macOS 需要在对应系统继续回归。
 
 ## 4. 运行形态
 
@@ -235,14 +235,14 @@ AI 处理：
 - 提示岗位描述中的不确定点和风险词。
 - 为对比页面生成带原文证据的摘要。
 
-后端使用 Eino 的 `ChatModel` 抽象组织调用，并在基础设施层提供两类适配器：
+后端通过项目自定义的 `JobAnalyzer` 和轻量 `chatClient` 抽象组织调用，并提供两类协议适配器：
 
-- OpenAI-compatible：配置 `baseURL`、`apiKey` 和 `model`，兼容 OpenAI 及实现兼容协议的本地或第三方服务。
-- Anthropic：配置 `baseURL`、`apiKey` 和 `model`，使用 Anthropic 消息协议。
+- OpenAI-compatible：使用 Eino OpenAI 组件，配置 `baseURL`、`apiKey` 和 `model`，兼容 OpenAI 及实现兼容协议的本地或第三方服务。
+- Anthropic：使用轻量 HTTP 客户端调用 Messages API，配置 `baseURL`、`apiKey` 和 `model`。
 
 这里的“本地 AI 筛选”指筛选流程、任务编排、缓存和结果均由本地应用管理。若 Base URL 指向云端，必要的 JD 字段仍会发送给该服务；若要求完全离线，可将 OpenAI-compatible Base URL 指向本地推理服务，领域层和 UI 无需改变。
 
-领域层只依赖项目自定义的 `JobAnalyzer` 接口，不直接依赖 Eino 类型。如果某个 Eino provider 组件不能满足自定义端点要求，可以在同一接口后改用官方 SDK，不影响筛选和 UI。
+领域层只依赖项目自定义的 `JobAnalyzer` 接口，不直接依赖 Eino 或具体协议类型。模型适配器可以独立替换，不影响筛选和 UI。
 
 AI 输出必须使用 JSON Schema 校验，并保存：
 
@@ -395,21 +395,19 @@ boss-ai/
 │  ├─ desktop/                 # Wails 桌面入口
 │  └─ server/                  # 独立本地 Web 服务入口
 ├─ internal/
-│  ├─ app/                     # 应用初始化和生命周期
 │  ├─ config/                  # 配置与数据目录
-│  ├─ domain/job/              # 岗位领域模型和规则
-│  ├─ collection/              # 自动采集任务和队列
-│  ├─ ingest/                  # 采集 DTO、校验和标准化
+│  ├─ desktop/                 # Wails 窗口、托盘和桌面资源
+│  ├─ domain/                  # 岗位、采集和分析领域模型
+│  ├─ aitask/                  # AI 分析任务执行器
 │  ├─ filter/                  # 硬条件筛选
 │  ├─ repository/sqlite/       # SQLite 持久化
-│  ├─ analyzer/                # JobAnalyzer、Eino 和模型适配器
-│  └─ transport/http/          # REST API 和静态资源
-├─ migrations/                 # 内嵌数据库迁移
+│  ├─ analyzer/                # JobAnalyzer 和模型协议适配器
+│  └─ transport/httpapi/       # REST API 和静态资源
 ├─ frontend/                   # React + TypeScript + Vite
 ├─ userscript/                 # Tampermonkey 脚本
 ├─ docs/
-├─ main.go                     # 可按 Wails 工具约束调整
-└─ wails.json
+├─ build/                      # Windows、Linux、macOS 构建配置
+└─ main.go                     # 应用初始化和生命周期
 ```
 
 具体入口位置可在初始化 Wails 工程时按其脚手架要求微调，但领域层、存储层和 HTTP 层的边界保持不变。
@@ -439,5 +437,5 @@ boss-ai/
 2. Go 本地 HTTP API 是唯一应用协议，Wails bindings 暂不承载业务接口。
 3. 油猴按本地持久化任务队列自动遍历列表和详情页，异常时暂停。
 4. SQLite 是唯一事实来源，筛选在后端执行。
-5. 硬条件筛选先于 AI，AI 通过 Eino 接入 OpenAI-compatible 或 Anthropic 接口。
+5. 硬条件筛选先于 AI，模型适配层分别接入 OpenAI-compatible 和 Anthropic 接口。
 6. 第一版是单用户、本地存储、自动采集、AI 辅助筛选、人工选择和投递的工具。
